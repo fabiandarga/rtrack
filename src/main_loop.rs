@@ -1,28 +1,51 @@
-use std::{sync::{mpsc::{self, Receiver, Sender}, Arc, Mutex}, thread::{self, JoinHandle}, time::{Instant, Duration}, io::{stdout, Write}};
 use crossterm::{
-    terminal::{ enable_raw_mode, disable_raw_mode, ClearType, Clear },
-    event::{KeyEvent, KeyCode, Event, self},
-    queue, execute,
-    cursor::{MoveTo, Hide, MoveToNextLine, Show},
-    style::Print
+    cursor::{Hide, MoveTo, Show},
+    event::{self, Event, KeyCode, KeyEvent},
+    execute, queue,
+    style::Print,
+    terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType},
+};
+use std::{
+    io::{stdout, Write},
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
-use crate::{types::Mode, modes::display_mode::UserCommand, store::{timers::TimerStore, time_entries::{TimeEntryStore, self}}};
-use crate::modes::display_mode;
-pub fn start_loop(timer_store: TimerStore, time_entry_store: TimeEntryStore)
-    -> Result<(), Box<dyn std::error::Error>> {
-  enable_raw_mode()?;
-  let (tx, rx) = mpsc::channel();
-  let mode = Arc::new(Mutex::new(Mode::Display));
-  let timers = Arc::new(Mutex::new(timer_store));
-  let time_entries = Arc::new(Mutex::new(time_entry_store));
-  let input_handle = input_loop(tx, Arc::clone(&mode));
-  
-  action_loop(rx, Arc::clone(&mode));
-  render_loop(Arc::clone(&mode), Arc::clone(&timers), Arc::clone(&time_entries));
-  input_handle.join().unwrap();
-  disable_raw_mode()?;
-  Ok(())
+use crate::{
+    modes::{display_mode, start_timer_mode},
+    state::AppState,
+    store::timers::create_timer,
+    types::UserCommand,
+};
+use crate::{
+    store::{time_entries::TimeEntryStore, timers::TimerStore},
+    types::Mode,
+};
+
+pub fn start_loop(
+    timer_store: TimerStore,
+    time_entry_store: TimeEntryStore,
+) -> Result<(), Box<dyn std::error::Error>> {
+    enable_raw_mode()?;
+    let (tx, rx) = mpsc::channel();
+    let state = Arc::new(Mutex::new(AppState::new()));
+    let timers = Arc::new(Mutex::new(timer_store));
+    let time_entries = Arc::new(Mutex::new(time_entry_store));
+    let input_handle = input_loop(tx, Arc::clone(&state));
+
+    action_loop(rx, Arc::clone(&state), Arc::clone(&timers));
+    render_loop(
+        Arc::clone(&state),
+        Arc::clone(&timers),
+        Arc::clone(&time_entries),
+    );
+    input_handle.join().unwrap();
+    disable_raw_mode()?;
+    Ok(())
 }
 
 enum LoopEvent<I> {
@@ -30,12 +53,12 @@ enum LoopEvent<I> {
     Tick,
 }
 
-fn input_loop(tx: Sender<LoopEvent<KeyEvent>>, mode: Arc<Mutex<Mode>>) -> JoinHandle<()> {
+fn input_loop(tx: Sender<LoopEvent<KeyEvent>>, state: Arc<Mutex<AppState>>) -> JoinHandle<()> {
     thread::spawn(move || {
         let tick_rate = Duration::from_millis(200);
 
         let mut last_tick = Instant::now();
-        while *mode.lock().unwrap() != Mode::Quit {
+        while state.lock().unwrap().mode != Mode::Quit {
             let timeout = tick_rate
                 .checked_sub(last_tick.elapsed())
                 .unwrap_or_else(|| Duration::from_secs(0));
@@ -55,78 +78,98 @@ fn input_loop(tx: Sender<LoopEvent<KeyEvent>>, mode: Arc<Mutex<Mode>>) -> JoinHa
     })
 }
 
-fn action_loop(rx: Receiver<LoopEvent<KeyEvent>>, mode: Arc<Mutex<Mode>>)
-    -> JoinHandle<()>
-    {
+fn action_loop(
+    rx: Receiver<LoopEvent<KeyEvent>>,
+    state: Arc<Mutex<AppState>>,
+    timer_store: Arc<Mutex<TimerStore>>,
+) -> JoinHandle<()> {
     thread::spawn(move || {
-        while *mode.lock().unwrap() != Mode::Quit {
+        while state.lock().unwrap().mode != Mode::Quit {
             match rx.recv().unwrap() {
                 LoopEvent::Input(event) => {
                     match event.code {
                         KeyCode::Esc | KeyCode::Char('q') => {
                             let mut out = stdout();
-                            execute!(
-                                out,
-                                Show,
-                                Clear(ClearType::All),
-                                MoveTo(0, 0)
-                            ).unwrap();
-                            *mode.lock().unwrap() = Mode::Quit;
+                            execute!(out, Show, Clear(ClearType::All), MoveTo(0, 0)).unwrap();
+                            state.lock().unwrap().mode = Mode::Quit;
                         }
                         _ => {}
                     }
                     let mut res: Option<UserCommand> = None;
-                    match *mode.lock().unwrap() {
-                        Mode::Display => {
-                            res = display_mode::handle_input(event);
+                    {
+                        let mut s = state.lock().unwrap();
+                        match s.mode {
+                            Mode::Display => {
+                                res = display_mode::handle_input(event);
+                            }
+                            Mode::Track => {
+                                res = start_timer_mode::handle_input(event, &mut s.timer_mode);
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
 
                     if let Some(cmd) = res {
                         match cmd {
                             UserCommand::ChangeMode(new_mode) => {
-                                *mode.lock().unwrap() = new_mode;
+                                let mut s = state.lock().unwrap();
+                                if new_mode == Mode::Track {
+                                    s.timer_mode.track_name.clear();
+                                }
+                                s.mode = new_mode;
+                            }
+                            UserCommand::StartTimer(track_name, message) => {
+                                {
+                                    let store = timer_store.lock().unwrap();
+                                    create_timer(&store, track_name, message);
+                                }
+                                state.lock().unwrap().mode = Mode::Display;
                             }
                         }
                     }
                 }
                 LoopEvent::Tick => {}
             };
-
         }
     })
 }
 
 pub fn render_loop(
-    mode: Arc<Mutex<Mode>>,
+    state: Arc<Mutex<AppState>>,
     timers: Arc<Mutex<TimerStore>>,
-    time_entries: Arc<Mutex<TimeEntryStore>>) -> JoinHandle<()> {
-    
+    time_entries: Arc<Mutex<TimeEntryStore>>,
+) -> JoinHandle<()> {
     thread::spawn(move || {
-        while *mode.lock().unwrap() != Mode::Quit {
+        while state.lock().unwrap().mode != Mode::Quit {
             let mut out = stdout();
-            queue!(
-                out,
-                Hide,
-                Clear(ClearType::All),
-                MoveTo(0, 0),
-            ).unwrap();
-            match *mode.lock().unwrap() {
+            queue!(out, Hide, Clear(ClearType::All), MoveTo(0, 0),).unwrap();
+
+            let s = state.lock().unwrap();
+            match s.mode {
                 Mode::Display => {
+                    drop(s);
                     display_mode::render(
                         &out,
                         &timers.lock().unwrap(),
-                        &time_entries.lock().unwrap());
+                        &time_entries.lock().unwrap(),
+                    );
                 }
                 Mode::Track => {
-                   queue!(out, Print("TRACK")).unwrap();
+                    let track_name = s.timer_mode.track_name.clone();
+                    drop(s);
+                    start_timer_mode::render(
+                        &out,
+                        &timers.lock().unwrap(),
+                        &time_entries.lock().unwrap(),
+                        &track_name,
+                    );
                 }
-               _ => {
-                   queue!(out, Print("OTHER")).unwrap();
-               } 
+                _ => {
+                    drop(s);
+                    queue!(out, Print("OTHER")).unwrap();
+                }
             }
-            
+
             out.flush().unwrap();
 
             thread::sleep(Duration::from_millis(200));

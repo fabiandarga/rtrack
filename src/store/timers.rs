@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use pallet::Document;
 use crate::Timer;
 use pallet::search::Results;
+use pallet::Document;
 
 pub type TimerStore = pallet::Store<Timer>;
 
@@ -16,12 +16,26 @@ pub fn build_timer_store(data_path: PathBuf) -> Result<TimerStore, Box<dyn std::
     Ok(store)
 }
 
+pub fn create_timer(
+    store: &TimerStore,
+    track: String,
+    message: String,
+) -> Result<Timer, Box<dyn std::error::Error>> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let start = chrono::Local::now().timestamp();
+    let timer = Timer::new(id.clone(), track, message, start);
+    add_timer(store, &timer)?;
+    Ok(timer)
+}
+
 pub fn add_timer(store: &TimerStore, entry: &Timer) -> Result<(), Box<dyn std::error::Error>> {
     let _ = store.create(entry)?;
     Ok(())
 }
 
-pub fn get_all_timer_entries(store: &TimerStore) -> Result<Vec<Document<Timer>>, Box<dyn std::error::Error>> {
+pub fn get_all_timer_entries(
+    store: &TimerStore,
+) -> Result<Vec<Document<Timer>>, Box<dyn std::error::Error>> {
     let result = store.search("*")?;
     Ok(map_results_to_timer_entries(result))
 }

@@ -1,40 +1,36 @@
-use std::io::Stdout;
-use chrono::{Local, DateTime};
+use chrono::{DateTime, Local};
 use crossterm::{
+    cursor::MoveToNextLine,
+    event::{KeyCode, KeyEvent},
     queue,
-    style::Print, cursor::MoveToNextLine, event::{ KeyEvent, KeyCode }
+    style::Print,
 };
+use std::io::Stdout;
 
 use crate::{
-    types::Mode,
+    models::Timer,
     store::{
-        timers::{TimerStore, get_all_timer_entries},
-        time_entries::{
-            TimeEntryStore, get_last_n_time_entries
-        }
+        time_entries::{get_last_n_time_entries, TimeEntryStore},
+        timers::{get_all_timer_entries, TimerStore},
     },
-    ui::display::{print_time_entry_table, print_timer_table}, models::Timer
+    types::{Mode, UserCommand},
+    ui::display::{print_time_entry_table, print_timer_table},
 };
-
-pub enum UserCommand {
-    ChangeMode(Mode)
-}
 
 pub fn handle_input(event: KeyEvent) -> Option<UserCommand> {
     match event.code {
         KeyCode::Char('t') => {
-            return Some(UserCommand::ChangeMode(Mode::Track)); 
+            return Some(UserCommand::ChangeMode(Mode::Track));
         }
         _ => {}
     }
-    None 
-
+    None
 }
 
 pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntryStore) {
     // get entries info
     let last_time_entries = get_last_n_time_entries(time_entries, 3).unwrap();
-      
+
     queue!(
         out,
         Print("=== RTrack ==="),
@@ -44,16 +40,17 @@ pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntrySto
         Print("Timers"),
         MoveToNextLine(1),
         Print("----------")
-    ).expect("could not render Display Head");
-    
+    )
+    .expect("could not render Display Head");
+
     let timers_result = get_all_timer_entries(&timers).unwrap();
     let current_timers: Vec<Timer> = timers_result.iter().map(|doc| doc.inner.clone()).collect();
-    let now : DateTime<Local> = Local::now();
+    let now: DateTime<Local> = Local::now();
     let timer_lines = print_timer_table(&current_timers, now);
     timer_lines.iter().for_each(|line| {
         queue!(out, MoveToNextLine(1), Print(line)).unwrap();
     });
-    
+
     queue!(
         out,
         MoveToNextLine(1),
@@ -62,19 +59,19 @@ pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntrySto
         MoveToNextLine(2),
         Print("Entries"),
         MoveToNextLine(1),
-        Print("----------")).expect("Could not render display mode");
+        Print("----------")
+    )
+    .expect("Could not render display mode");
 
     let time_entry_lines = print_time_entry_table(&last_time_entries);
-    time_entry_lines.iter()
-        .for_each(|line| {
-            queue!(out, 
-                   MoveToNextLine(1),
-                   Print(line)).unwrap();
-        });
+    time_entry_lines.iter().for_each(|line| {
+        queue!(out, MoveToNextLine(1), Print(line)).unwrap();
+    });
 
     queue!(
         out,
         MoveToNextLine(2),
         Print("[l] list last entries | [r] search for entries | [a] add time entry ")
-    ).expect("Could not render display mode");
+    )
+    .expect("Could not render display mode");
 }

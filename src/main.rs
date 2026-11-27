@@ -2,25 +2,25 @@
 extern crate serde;
 extern crate chrono;
 use std::error::Error;
-use std::fmt::{Display, Formatter, self};
+use std::fmt::{self, Display, Formatter};
 
+use crate::main_loop::start_loop;
+use crate::models::{TimeEntry, Timer};
+use store::path_utils::{ensure_config_dir_exists, get_data_dir, get_timer_data_dir};
 use store::time_entries::build_time_entry_store;
 use store::timers::build_timer_store;
-use crate::main_loop::start_loop;
-use crate::arguments::{ get_clap_app, get_arguments };
-use crate::models::{ TimeEntry, Timer };
-use store::path_utils::{ ensure_config_dir_exists, get_data_dir, get_timer_data_dir };
 
-mod data;
-mod ui;
-mod store;
-mod models;
-mod search;
-mod arguments;
-mod main_loop;
-mod types;
 mod actions;
+mod arguments;
+mod data;
+mod main_loop;
+mod models;
 mod modes;
+mod search;
+mod state;
+mod store;
+mod types;
+mod ui;
 
 /**
 fn display_running_timers(timer_store: &pallet::Store<Timer>)
@@ -72,10 +72,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let timer_data_path = get_timer_data_dir();
     let timers = build_timer_store(timer_data_path);
-    
+
     match (timers, time_entries) {
         (Ok(t), Ok(te)) => start_loop(t, te)?,
-        _ => { return Err(Box::new(LoadError)) },
+        _ => return Err(Box::new(LoadError)),
     }
 
     // match mode {
@@ -101,11 +101,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //         let track_name = track_select_process(&arguments)?;
     //         let time = get_track_time_from_user(&arguments);
     //         let msg = get_msg_from_user(&arguments);
-    //         
+    //
     //         let entry = TimeEntry::from_date(track_name, time.unwrap(), msg, Local::now());
 
     //         time_entries::add_time_entry(&store, &entry)?;
-    //      
+    //
     //         print_track_added(&entry);
     //     }
     //     Mode::Display => {
@@ -160,6 +160,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //     Mode::None => {},
     //     Mode::Quit => {},
     // }
-   
+
     Ok(())
 }
