@@ -9,6 +9,7 @@ use std::io::Stdout;
 pub enum TimerModePhase {
     SelectTrack,
     EnterName,
+    EnterMessage,
 }
 
 pub struct StartTimerModeState {
@@ -16,6 +17,7 @@ pub struct StartTimerModeState {
     pub available_tracks: Vec<String>,
     pub selected_index: usize,
     pub track_name: String,
+    pub message: String,
 }
 
 pub fn handle_input(
@@ -25,6 +27,7 @@ pub fn handle_input(
     match state.phase {
         TimerModePhase::SelectTrack => handle_select_track(event, state),
         TimerModePhase::EnterName => handle_enter_name(event, state),
+        TimerModePhase::EnterMessage => handle_enter_message(event, state),
     }
 }
 
@@ -49,8 +52,9 @@ fn handle_select_track(
                 state.phase = TimerModePhase::EnterName;
                 state.track_name.clear();
             } else {
-                let track = state.available_tracks[state.selected_index - 1].clone();
-                return Some(UserCommand::StartTimer(track, "Test".to_string()));
+                state.track_name = state.available_tracks[state.selected_index - 1].clone();
+                state.message.clear();
+                state.phase = TimerModePhase::EnterMessage;
             }
         }
         crossterm::event::KeyCode::Esc => {
@@ -68,10 +72,8 @@ fn handle_enter_name(
     match event.code {
         crossterm::event::KeyCode::Enter => {
             if !state.track_name.is_empty() {
-                return Some(UserCommand::StartTimer(
-                    state.track_name.clone(),
-                    "Test".to_string(),
-                ));
+                state.message.clear();
+                state.phase = TimerModePhase::EnterMessage;
             }
         }
         crossterm::event::KeyCode::Char(c) => {
@@ -88,10 +90,36 @@ fn handle_enter_name(
     None
 }
 
+fn handle_enter_message(
+    event: crossterm::event::KeyEvent,
+    state: &mut StartTimerModeState,
+) -> Option<UserCommand> {
+    match event.code {
+        crossterm::event::KeyCode::Enter => {
+            return Some(UserCommand::StartTimer(
+                state.track_name.clone(),
+                state.message.clone(),
+            ));
+        }
+        crossterm::event::KeyCode::Char(c) => {
+            state.message.push(c);
+        }
+        crossterm::event::KeyCode::Backspace => {
+            state.message.pop();
+        }
+        crossterm::event::KeyCode::Esc => {
+            state.phase = TimerModePhase::EnterName;
+        }
+        _ => {}
+    }
+    None
+}
+
 pub fn render(out: &Stdout, _timers: &TimerStore, _time_entries: &TimeEntryStore, state: &StartTimerModeState) {
     match state.phase {
         TimerModePhase::SelectTrack => render_select_track(out, state),
         TimerModePhase::EnterName => render_enter_name(out, &state.track_name),
+        TimerModePhase::EnterMessage => render_enter_message(out, &state.track_name, &state.message),
     }
 }
 
@@ -125,4 +153,16 @@ fn render_enter_name(mut out: &Stdout, track_name: &str) {
         Print(format!("> {}", track_name)),
     )
     .expect("Could not render Start Timer prompt");
+}
+
+fn render_enter_message(mut out: &Stdout, track_name: &str, message: &str) {
+    queue!(
+        out,
+        Print(format!("Track: {}", track_name)),
+        MoveToNextLine(2),
+        Print("Message (What are you doing?)"),
+        MoveToNextLine(2),
+        Print(format!("> {}", message)),
+    )
+    .expect("Could not render Enter Message prompt");
 }

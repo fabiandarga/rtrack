@@ -15,6 +15,7 @@ impl AppState {
                 available_tracks: vec![],
                 selected_index: 0,
                 track_name: String::new(),
+                message: String::new(),
             },
         }
     }

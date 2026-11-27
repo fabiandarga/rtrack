@@ -118,6 +118,7 @@ fn action_loop(
                                 let mut s = state.lock().unwrap();
                                 if new_mode == Mode::Track {
                                     s.timer_mode.track_name.clear();
+                                    s.timer_mode.message.clear();
                                     s.timer_mode.selected_index = 0;
                                     s.timer_mode.phase = TimerModePhase::SelectTrack;
                                     s.timer_mode.available_tracks =
