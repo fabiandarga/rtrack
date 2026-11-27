@@ -5,7 +5,16 @@ use crate::{
 use crossterm::{cursor::MoveToNextLine, queue, style::Print};
 use std::io::Stdout;
 
+#[derive(PartialEq)]
+pub enum TimerModePhase {
+    SelectTrack,
+    EnterName,
+}
+
 pub struct StartTimerModeState {
+    pub phase: TimerModePhase,
+    pub available_tracks: Vec<String>,
+    pub selected_index: usize,
     pub track_name: String,
 }
 
@@ -13,21 +22,36 @@ pub fn handle_input(
     event: crossterm::event::KeyEvent,
     state: &mut StartTimerModeState,
 ) -> Option<UserCommand> {
-    match event.code {
-        crossterm::event::KeyCode::Enter => {
-            // Here you would handle the logic to start tracking with the given track name
-            println!("Starting timer: {}", state.track_name);
+    match state.phase {
+        TimerModePhase::SelectTrack => handle_select_track(event, state),
+        TimerModePhase::EnterName => handle_enter_name(event, state),
+    }
+}
 
-            return Some(UserCommand::StartTimer(
-                state.track_name.clone(),
-                "Test".to_string(),
-            ));
+fn handle_select_track(
+    event: crossterm::event::KeyEvent,
+    state: &mut StartTimerModeState,
+) -> Option<UserCommand> {
+    let total = state.available_tracks.len() + 1; // +1 for "Enter new track name.."
+    match event.code {
+        crossterm::event::KeyCode::Up => {
+            if state.selected_index == 0 {
+                state.selected_index = total - 1;
+            } else {
+                state.selected_index -= 1;
+            }
         }
-        crossterm::event::KeyCode::Char(c) => {
-            state.track_name.push(c);
+        crossterm::event::KeyCode::Down => {
+            state.selected_index = (state.selected_index + 1) % total;
         }
-        crossterm::event::KeyCode::Backspace => {
-            state.track_name.pop();
+        crossterm::event::KeyCode::Enter => {
+            if state.selected_index == 0 {
+                state.phase = TimerModePhase::EnterName;
+                state.track_name.clear();
+            } else {
+                let track = state.available_tracks[state.selected_index - 1].clone();
+                return Some(UserCommand::StartTimer(track, "Test".to_string()));
+            }
         }
         crossterm::event::KeyCode::Esc => {
             return Some(UserCommand::ChangeMode(crate::types::Mode::Display));
@@ -37,7 +61,63 @@ pub fn handle_input(
     None
 }
 
-pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntryStore, track_name: &str) {
+fn handle_enter_name(
+    event: crossterm::event::KeyEvent,
+    state: &mut StartTimerModeState,
+) -> Option<UserCommand> {
+    match event.code {
+        crossterm::event::KeyCode::Enter => {
+            if !state.track_name.is_empty() {
+                return Some(UserCommand::StartTimer(
+                    state.track_name.clone(),
+                    "Test".to_string(),
+                ));
+            }
+        }
+        crossterm::event::KeyCode::Char(c) => {
+            state.track_name.push(c);
+        }
+        crossterm::event::KeyCode::Backspace => {
+            state.track_name.pop();
+        }
+        crossterm::event::KeyCode::Esc => {
+            state.phase = TimerModePhase::SelectTrack;
+        }
+        _ => {}
+    }
+    None
+}
+
+pub fn render(out: &Stdout, _timers: &TimerStore, _time_entries: &TimeEntryStore, state: &StartTimerModeState) {
+    match state.phase {
+        TimerModePhase::SelectTrack => render_select_track(out, state),
+        TimerModePhase::EnterName => render_enter_name(out, &state.track_name),
+    }
+}
+
+fn render_select_track(mut out: &Stdout, state: &StartTimerModeState) {
+    queue!(out, Print("Select a track:"), MoveToNextLine(1)).expect("Could not render");
+
+    let marker = if state.selected_index == 0 { "> " } else { "  " };
+    queue!(
+        out,
+        Print(format!("{}Enter new track name..", marker)),
+        MoveToNextLine(1),
+    )
+    .expect("Could not render");
+
+    for (i, track) in state.available_tracks.iter().enumerate() {
+        let marker = if state.selected_index == i + 1 { "> " } else { "  " };
+        queue!(
+            out,
+            Print(format!("{}{}", marker, track)),
+            MoveToNextLine(1),
+        )
+        .expect("Could not render");
+    }
+}
+
+fn render_enter_name(mut out: &Stdout, track_name: &str) {
     queue!(
         out,
         Print("Enter Timer name:"),

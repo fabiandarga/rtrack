@@ -15,7 +15,7 @@ pub fn print_tracks(tracks: &Vec<String>) {
 pub fn print_time_entry(entry: &TimeEntry) -> String {
     let dur_str = seconds_to_hr_short(Seconds::new(entry.minutes as i64));
     format!(
-        "{:<15} | {} | {:<11} | {}",
+        "{:<18} | {:<13} | {:<11} | {}",
         entry.track, entry.date, dur_str, entry.message
     )
 }
@@ -23,7 +23,7 @@ pub fn print_time_entry(entry: &TimeEntry) -> String {
 pub fn print_time_entry_table(entries: &Vec<TimeEntry>) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
     lines.push(format!(
-        "{:<15} | {:<10} | {:<11} | Message",
+        "{:<18} | {:<13} | {:<11} | Message",
         "Track", "Date", "Duration"
     ));
     lines.extend(entries.iter().map(|entry| print_time_entry(entry)));
@@ -44,7 +44,7 @@ pub fn print_timer(entry: &Timer, time: DateTime<Local>, index: usize) -> String
     let diff = time.timestamp() - start.timestamp();
     let dur_str = seconds_to_hr_short(Seconds::new(diff));
     format!(
-        "# {} | {:<10} | {:<11} | {:<19} | {}",
+        "# {} | {:<13} | {:<14} | {:<19} | {}",
         index, entry.track, dur_str, start_str, entry.message
     )
 }
@@ -52,7 +52,7 @@ pub fn print_timer(entry: &Timer, time: DateTime<Local>, index: usize) -> String
 pub fn print_timer_table(entries: &Vec<Timer>, time: DateTime<Local>) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
     lines.push(format!(
-        "No. | {:<10} | {:<11} | {:<19} | Message",
+        "No. | {:<13} | {:<14} | {:<19} | Message",
         "Track", "Duration", "Start"
     ));
     lines.extend(

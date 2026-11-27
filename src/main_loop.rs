@@ -17,8 +17,10 @@ use std::{
 
 use crate::{
     modes::{display_mode, start_timer_mode},
+    modes::start_timer_mode::TimerModePhase,
     state::AppState,
     store::timers::create_timer,
+    store::tracks,
     types::UserCommand,
 };
 use crate::{
@@ -37,7 +39,7 @@ pub fn start_loop(
     let time_entries = Arc::new(Mutex::new(time_entry_store));
     let input_handle = input_loop(tx, Arc::clone(&state));
 
-    action_loop(rx, Arc::clone(&state), Arc::clone(&timers));
+    action_loop(rx, Arc::clone(&state), Arc::clone(&timers), Arc::clone(&time_entries));
     render_loop(
         Arc::clone(&state),
         Arc::clone(&timers),
@@ -82,6 +84,7 @@ fn action_loop(
     rx: Receiver<LoopEvent<KeyEvent>>,
     state: Arc<Mutex<AppState>>,
     timer_store: Arc<Mutex<TimerStore>>,
+    time_entry_store: Arc<Mutex<TimeEntryStore>>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         while state.lock().unwrap().mode != Mode::Quit {
@@ -115,10 +118,15 @@ fn action_loop(
                                 let mut s = state.lock().unwrap();
                                 if new_mode == Mode::Track {
                                     s.timer_mode.track_name.clear();
+                                    s.timer_mode.selected_index = 0;
+                                    s.timer_mode.phase = TimerModePhase::SelectTrack;
+                                    s.timer_mode.available_tracks =
+                                        tracks::get_tracks().unwrap_or_default();
                                 }
                                 s.mode = new_mode;
                             }
                             UserCommand::StartTimer(track_name, message) => {
+                                let _ = tracks::add_track(&track_name);
                                 {
                                     let store = timer_store.lock().unwrap();
                                     create_timer(&store, track_name, message);
@@ -155,14 +163,13 @@ pub fn render_loop(
                     );
                 }
                 Mode::Track => {
-                    let track_name = s.timer_mode.track_name.clone();
-                    drop(s);
                     start_timer_mode::render(
                         &out,
                         &timers.lock().unwrap(),
                         &time_entries.lock().unwrap(),
-                        &track_name,
+                        &s.timer_mode,
                     );
+                    drop(s);
                 }
                 _ => {
                     drop(s);

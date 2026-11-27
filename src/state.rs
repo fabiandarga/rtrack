@@ -1,4 +1,4 @@
-use crate::modes::start_timer_mode::StartTimerModeState;
+use crate::modes::start_timer_mode::{StartTimerModeState, TimerModePhase};
 use crate::types::Mode;
 
 pub struct AppState {
@@ -11,6 +11,9 @@ impl AppState {
         AppState {
             mode: Mode::Display,
             timer_mode: StartTimerModeState {
+                phase: TimerModePhase::SelectTrack,
+                available_tracks: vec![],
+                selected_index: 0,
                 track_name: String::new(),
             },
         }
