@@ -165,16 +165,6 @@ fn action_loop(
                                     }
                                 }
                             }
-                            UserCommand::PauseTimer(index) => {
-                                println!("PauseTimer command received for index: {}", index);
-                                // let store = timer_store.lock().unwrap();
-                                // let timers = get_all_timer_entries(&store);
-                                // let selected_timer =
-                                //     timers.ok().and_then(|t| t.into_iter().nth(index));
-                                // if let Some(timer) = selected_timer {
-                                //     let _ = timer.pause();
-                                // }
-                            }
                         }
                     }
                 }

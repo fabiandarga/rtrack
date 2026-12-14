@@ -44,14 +44,11 @@ pub fn handle_input(
                 state.selected_index += 1;
             }
         }
-        KeyCode::Char('t') => {
+        KeyCode::Char('s') => {
             return Some(UserCommand::ChangeMode(Mode::Track));
         }
-        KeyCode::Char('s') => {
+        KeyCode::Char('t') => {
             return Some(UserCommand::StopTimer(state.selected_index));
-        }
-        KeyCode::Char('p') => {
-            return Some(UserCommand::PauseTimer(state.selected_index));
         }
         _ => {}
     }
@@ -89,9 +86,10 @@ pub fn render(
 
     queue!(
         out,
+        MoveToNextLine(2),
+        Print("[s] start new timer"),
         MoveToNextLine(1),
-        MoveToNextLine(1),
-        Print("[t] start new timer | [s] stop a timer | [p] pause a timer"),
+        Print("[t] stop selected timer"),
         MoveToNextLine(2),
         Print("Entries"),
         MoveToNextLine(1),
