@@ -30,7 +30,12 @@ pub fn print_time_entry_table(entries: &Vec<TimeEntry>) -> Vec<String> {
     lines
 }
 
-pub fn print_timer(entry: &Timer, time: DateTime<Local>, index: usize) -> String {
+pub fn print_timer(
+    entry: &Timer,
+    time: DateTime<Local>,
+    index: usize,
+    is_selected: bool,
+) -> String {
     let start = Local.timestamp(entry.start, 0);
     let start_str = format!(
         "{y}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}",
@@ -44,12 +49,21 @@ pub fn print_timer(entry: &Timer, time: DateTime<Local>, index: usize) -> String
     let diff = time.timestamp() - start.timestamp();
     let dur_str = seconds_to_hr_short(Seconds::new(diff));
     format!(
-        "# {} | {:<13} | {:<14} | {:<19} | {}",
-        index, entry.track, dur_str, start_str, entry.message
+        "{} #{} | {:<13} | {:<14} | {:<19} | {}",
+        if is_selected { ">" } else { " " },
+        index,
+        entry.track,
+        dur_str,
+        start_str,
+        entry.message
     )
 }
 
-pub fn print_timer_table(entries: &Vec<Timer>, time: DateTime<Local>) -> Vec<String> {
+pub fn print_timer_table(
+    entries: &Vec<Timer>,
+    time: DateTime<Local>,
+    selected_index: usize,
+) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
     lines.push(format!(
         "No. | {:<13} | {:<14} | {:<19} | Message",
@@ -59,7 +73,7 @@ pub fn print_timer_table(entries: &Vec<Timer>, time: DateTime<Local>) -> Vec<Str
         entries
             .iter()
             .enumerate()
-            .map(|(index, entry)| print_timer(entry, time, index)),
+            .map(|(index, entry)| print_timer(entry, time, index, index == selected_index)),
     );
     lines
 }

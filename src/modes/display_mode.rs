@@ -13,21 +13,57 @@ use crate::{
         time_entries::{get_last_n_time_entries, TimeEntryStore},
         timers::{get_all_timer_entries, TimerStore},
     },
-    types::{Mode, UserCommand},
+    types::{
+        Mode,
+        UserCommand::{self, StopTimer},
+    },
     ui::display::{print_time_entry_table, print_timer_table},
 };
 
-pub fn handle_input(event: KeyEvent) -> Option<UserCommand> {
+pub struct DisplayModeState {
+    pub selected_index: usize,
+}
+
+pub fn handle_input(
+    event: KeyEvent,
+    state: &mut DisplayModeState,
+    max_entires: usize,
+) -> Option<UserCommand> {
     match event.code {
+        KeyCode::Up => {
+            if state.selected_index == 0 {
+                state.selected_index = max_entires - 1; // Wrap around to the last index
+            } else {
+                state.selected_index -= 1;
+            }
+        }
+        KeyCode::Down => {
+            if state.selected_index >= max_entires - 1 {
+                state.selected_index = 0; // Wrap around to the first index
+            } else {
+                state.selected_index += 1;
+            }
+        }
         KeyCode::Char('t') => {
             return Some(UserCommand::ChangeMode(Mode::Track));
+        }
+        KeyCode::Char('s') => {
+            return Some(UserCommand::StopTimer(state.selected_index));
+        }
+        KeyCode::Char('p') => {
+            return Some(UserCommand::PauseTimer(state.selected_index));
         }
         _ => {}
     }
     None
 }
 
-pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntryStore) {
+pub fn render(
+    mut out: &Stdout,
+    state: &DisplayModeState,
+    timers: &TimerStore,
+    time_entries: &TimeEntryStore,
+) {
     // get entries info
     let last_time_entries = get_last_n_time_entries(time_entries, 3).unwrap();
 
@@ -46,7 +82,7 @@ pub fn render(mut out: &Stdout, timers: &TimerStore, time_entries: &TimeEntrySto
     let timers_result = get_all_timer_entries(&timers).unwrap();
     let current_timers: Vec<Timer> = timers_result.iter().map(|doc| doc.inner.clone()).collect();
     let now: DateTime<Local> = Local::now();
-    let timer_lines = print_timer_table(&current_timers, now);
+    let timer_lines = print_timer_table(&current_timers, now, state.selected_index);
     timer_lines.iter().for_each(|line| {
         queue!(out, MoveToNextLine(1), Print(line)).unwrap();
     });

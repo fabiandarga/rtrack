@@ -1,22 +1,22 @@
-use crossterm::cursor::MoveTo;
-use crossterm::terminal::Clear;
-use std::io::stdout;
-use chrono::Local;
-use chrono::DateTime;
-use crate::Timer;
 use crate::ui::display::print_timer_table;
+use crate::Timer;
+use chrono::DateTime;
+use chrono::Local;
+use crossterm::cursor::MoveTo;
+use crossterm::event;
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::execute;
+use crossterm::terminal::Clear;
+use crossterm::terminal::ClearType;
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+use std::io::stdout;
+use std::io::Write;
+use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::Sender;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
-use std::thread;
-use crossterm::execute;
-use crossterm::event;
-use crossterm::terminal::ClearType;
-use crossterm::event::{ Event, KeyEvent, KeyCode, KeyModifiers };
-use std::sync::mpsc;
-use crossterm::terminal::{ enable_raw_mode, disable_raw_mode };
-use std::io::Write;
 
 enum LoopEvent<I> {
     Input(I),
@@ -29,9 +29,7 @@ enum Mode {
     Stop,
 }
 
-pub fn run_display_mode(timers: Vec<Timer>) 
-    -> Result<(), Box<dyn std::error::Error>>
-{
+pub fn run_display_mode(timers: Vec<Timer>) -> Result<(), Box<dyn std::error::Error>> {
     enable_raw_mode()?;
     let (tx, rx) = mpsc::channel();
     input_loop(tx);
@@ -65,9 +63,10 @@ fn input_loop(tx: Sender<LoopEvent<KeyEvent>>) {
     });
 }
 
-fn render_loop(rx: Receiver<LoopEvent<KeyEvent>>, timers: Vec<Timer>)
-    -> Result<(), Box<dyn std::error::Error>>
-    {
+fn render_loop(
+    rx: Receiver<LoopEvent<KeyEvent>>,
+    timers: Vec<Timer>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut active_mode = Mode::Main;
     let mut index_to_stop: Option<u32> = None;
 
@@ -76,7 +75,9 @@ fn render_loop(rx: Receiver<LoopEvent<KeyEvent>>, timers: Vec<Timer>)
             LoopEvent::Input(event) => {
                 match event.code {
                     KeyCode::Char('s') => active_mode = Mode::Stop,
-                    KeyCode::Char('q') => { break; }
+                    KeyCode::Char('q') => {
+                        break;
+                    }
                     KeyCode::Char('c') => {
                         if event.modifiers.contains(KeyModifiers::CONTROL) {
                             break; // Break the ui loop
@@ -95,16 +96,12 @@ fn render_loop(rx: Receiver<LoopEvent<KeyEvent>>, timers: Vec<Timer>)
             LoopEvent::Tick => {}
         };
 
-        let now : DateTime<Local> = Local::now();
-        execute!(
-            stdout(),
-            Clear(ClearType::All),
-            MoveTo(0, 0),
-        )?;
+        let now: DateTime<Local> = Local::now();
+        execute!(stdout(), Clear(ClearType::All), MoveTo(0, 0),)?;
         disable_raw_mode()?;
-        print_timer_table(&timers, now);
+        // print_timer_table(&timers, now);
         enable_raw_mode()?;
-        
+
         if active_mode == Mode::Main {
             write!(stdout(), "Press [s] to stop a timer; [q] to quit\n");
         } else {

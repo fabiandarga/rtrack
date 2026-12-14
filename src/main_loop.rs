@@ -16,11 +16,16 @@ use std::{
 };
 
 use crate::{
-    modes::{display_mode, start_timer_mode},
-    modes::start_timer_mode::TimerModePhase,
+    modes::{
+        display_mode,
+        start_timer_mode::{self, TimerModePhase},
+    },
     state::AppState,
-    store::timers::create_timer,
-    store::tracks,
+    store::{
+        time_entries::add_time_entry,
+        timers::{create_timer, delete_timer, get_all_timer_entries, get_timer_count},
+        tracks,
+    },
     types::UserCommand,
 };
 use crate::{
@@ -39,7 +44,12 @@ pub fn start_loop(
     let time_entries = Arc::new(Mutex::new(time_entry_store));
     let input_handle = input_loop(tx, Arc::clone(&state));
 
-    action_loop(rx, Arc::clone(&state), Arc::clone(&timers), Arc::clone(&time_entries));
+    action_loop(
+        rx,
+        Arc::clone(&state),
+        Arc::clone(&timers),
+        Arc::clone(&time_entries),
+    );
     render_loop(
         Arc::clone(&state),
         Arc::clone(&timers),
@@ -84,7 +94,7 @@ fn action_loop(
     rx: Receiver<LoopEvent<KeyEvent>>,
     state: Arc<Mutex<AppState>>,
     timer_store: Arc<Mutex<TimerStore>>,
-    time_entry_store: Arc<Mutex<TimeEntryStore>>,
+    time_entries: Arc<Mutex<TimeEntryStore>>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         while state.lock().unwrap().mode != Mode::Quit {
@@ -103,7 +113,13 @@ fn action_loop(
                         let mut s = state.lock().unwrap();
                         match s.mode {
                             Mode::Display => {
-                                res = display_mode::handle_input(event);
+                                let amount_of_timers =
+                                    get_timer_count(&timer_store.lock().unwrap()).unwrap_or(0);
+                                res = display_mode::handle_input(
+                                    event,
+                                    &mut s.display_mode,
+                                    amount_of_timers,
+                                );
                             }
                             Mode::Track => {
                                 res = start_timer_mode::handle_input(event, &mut s.timer_mode);
@@ -130,9 +146,34 @@ fn action_loop(
                                 let _ = tracks::add_track(&track_name);
                                 {
                                     let store = timer_store.lock().unwrap();
-                                    create_timer(&store, track_name, message);
+                                    let _ = create_timer(&store, track_name, message);
                                 }
                                 state.lock().unwrap().mode = Mode::Display;
+                            }
+                            UserCommand::StopTimer(index) => {
+                                let store = timer_store.lock().unwrap();
+                                let timers = get_all_timer_entries(&store);
+                                let selected_timer =
+                                    timers.ok().and_then(|t| t.into_iter().nth(index));
+                                if let Some(timer) = selected_timer {
+                                    let entry = timer.finish(chrono::Local::now());
+                                    let done =
+                                        add_time_entry(&time_entries.lock().unwrap(), &entry);
+                                    if done.is_ok() {
+                                        println!("Added time entry: {:?}", entry);
+                                        let _ = delete_timer(&store, timer.id);
+                                    }
+                                }
+                            }
+                            UserCommand::PauseTimer(index) => {
+                                println!("PauseTimer command received for index: {}", index);
+                                // let store = timer_store.lock().unwrap();
+                                // let timers = get_all_timer_entries(&store);
+                                // let selected_timer =
+                                //     timers.ok().and_then(|t| t.into_iter().nth(index));
+                                // if let Some(timer) = selected_timer {
+                                //     let _ = timer.pause();
+                                // }
                             }
                         }
                     }
@@ -156,12 +197,13 @@ pub fn render_loop(
             let s = state.lock().unwrap();
             match s.mode {
                 Mode::Display => {
-                    drop(s);
                     display_mode::render(
                         &out,
+                        &s.display_mode,
                         &timers.lock().unwrap(),
                         &time_entries.lock().unwrap(),
                     );
+                    drop(s);
                 }
                 Mode::Track => {
                     start_timer_mode::render(

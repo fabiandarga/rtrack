@@ -40,6 +40,23 @@ pub fn get_all_timer_entries(
     Ok(map_results_to_timer_entries(result))
 }
 
+pub fn get_timer_by_id(
+    store: &TimerStore,
+    id: u64,
+) -> Result<Option<Document<Timer>>, Box<dyn std::error::Error>> {
+    let result = store.search(format!("id:\"{}\"", id).as_str())?;
+    if let Some(hit) = result.hits.first() {
+        Ok(Some(hit.doc.clone()))
+    } else {
+        Ok(None)
+    }
+}
+
+pub fn get_timer_count(store: &TimerStore) -> Result<usize, Box<dyn std::error::Error>> {
+    let result = store.all()?;
+    Ok(result.len())
+}
+
 fn map_results_to_timer_entries(result: Results<Timer>) -> Vec<Document<Timer>> {
     result.hits.iter().map(|h| h.doc.clone()).collect()
 }
