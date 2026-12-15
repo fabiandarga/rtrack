@@ -4,14 +4,6 @@ use crate::TimeEntry;
 use crate::Timer;
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 
-pub fn print_tracks(tracks: &Vec<String>) {
-    if tracks.len() != 0 {
-        println!("Tracks: {:?}", tracks);
-    } else {
-        println!("No tracks, yet")
-    }
-}
-
 pub fn print_time_entry(entry: &TimeEntry) -> String {
     let dur_str = seconds_to_hr_short(Seconds::new(entry.minutes as i64));
     format!(
@@ -78,13 +70,3 @@ pub fn print_timer_table(
     lines
 }
 
-pub fn print_selected_track(track_name: &str) {
-    println!("Selected Track: {}", track_name);
-}
-
-pub fn print_track_added(entry: &TimeEntry) {
-    println!(
-        "Added: {} \"{}\" {} Minutes",
-        entry.track, entry.message, entry.minutes
-    );
-}

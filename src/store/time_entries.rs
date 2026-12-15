@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use crate::search::DateQuery;
 use pallet::search::Results;
 use crate::models::TimeEntry;
 
@@ -34,13 +33,6 @@ pub fn get_last_n_time_entries(store: &TimeEntryStore, limit: usize) -> TimeEntr
    Ok(last_n)
 }
 
-pub fn find_by_dates(store: &TimeEntryStore, dates: DateQuery) -> Result<Vec<TimeEntry>, Box<dyn std::error::Error>> {
-    let q = dates.to_string();
-    let result = store.search(q.as_str())?;
-    let time_entries = map_results_to_time_entries(result);
-    Ok(sort_by_timestamp_desc(time_entries))
-}
-
 fn map_results_to_time_entries(result: Results<TimeEntry>) -> Vec<TimeEntry> {
     result.hits.iter().map(|h| h.doc.inner.clone()).collect()
 }
@@ -59,6 +51,3 @@ fn sort_by_timestamp_desc(entries: Vec<TimeEntry>) -> Vec<TimeEntry> {
     sort_by_timestamp(entries, true)
 }
 
-fn sort_by_timestamp_asc(entries: Vec<TimeEntry>) -> Vec<TimeEntry> {
-    sort_by_timestamp(entries, false)
-}

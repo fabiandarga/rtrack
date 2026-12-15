@@ -15,7 +15,7 @@ use crate::{
     },
     types::{
         Mode,
-        UserCommand::{self, StopTimer},
+        UserCommand,
     },
     ui::display::{print_time_entry_table, print_timer_table},
 };

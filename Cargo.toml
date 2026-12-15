@@ -12,7 +12,5 @@ serde = "1.0.130"
 sled = "0.34.7"
 tantivy = "0.16.1"
 chrono = "0.4"
-clap = "~2.34.0"
 uuid = { version = "0.8", features = ["serde", "v4"] }
 crossterm = "0.25"
-tui = "0.19"
