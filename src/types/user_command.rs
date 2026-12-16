@@ -1,7 +1,10 @@
+use crate::models::TimeEntry;
 use crate::types::Mode;
 
 pub enum UserCommand {
     ChangeMode(Mode),
     StartTimer(String, String),
     StopTimer(usize),
+    AddTimeEntry(TimeEntry),
+    SearchEntries(String),
 }

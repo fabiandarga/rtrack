@@ -1,8 +1,7 @@
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
-    event::{self, Event, KeyCode, KeyEvent},
+    event::{self, Event, KeyEvent},
     execute, queue,
-    style::Print,
     terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType},
 };
 use std::{
@@ -17,18 +16,22 @@ use std::{
 
 use crate::{
     modes::{
+        add_mode,
         display_mode,
+        list_mode,
+        search_mode::{self, SearchPhase},
         start_timer_mode::{self, TimerModePhase},
     },
     state::AppState,
     store::{
-        time_entries::add_time_entry,
+        time_entries::{add_time_entry, get_all_time_entries},
         timers::{create_timer, delete_timer, get_all_timer_entries, get_timer_count},
         tracks,
     },
     types::UserCommand,
 };
 use crate::{
+    modes::add_mode::AddPhase,
     store::{time_entries::TimeEntryStore, timers::TimerStore},
     types::Mode,
 };
@@ -100,14 +103,6 @@ fn action_loop(
         while state.lock().unwrap().mode != Mode::Quit {
             match rx.recv().unwrap() {
                 LoopEvent::Input(event) => {
-                    match event.code {
-                        KeyCode::Esc | KeyCode::Char('q') => {
-                            let mut out = stdout();
-                            execute!(out, Show, Clear(ClearType::All), MoveTo(0, 0)).unwrap();
-                            state.lock().unwrap().mode = Mode::Quit;
-                        }
-                        _ => {}
-                    }
                     let mut res: Option<UserCommand> = None;
                     {
                         let mut s = state.lock().unwrap();
@@ -124,21 +119,63 @@ fn action_loop(
                             Mode::Track => {
                                 res = start_timer_mode::handle_input(event, &mut s.timer_mode);
                             }
-                            _ => {}
+                            Mode::List => {
+                                res = list_mode::handle_input(event, &mut s.list_mode);
+                            }
+                            Mode::Search => {
+                                res = search_mode::handle_input(event, &mut s.search_mode);
+                            }
+                            Mode::Add => {
+                                res = add_mode::handle_input(event, &mut s.add_mode);
+                            }
+                            Mode::Quit => {}
                         }
                     }
 
                     if let Some(cmd) = res {
                         match cmd {
                             UserCommand::ChangeMode(new_mode) => {
+                                if new_mode == Mode::Quit {
+                                    let mut out = stdout();
+                                    execute!(out, Show, Clear(ClearType::All), MoveTo(0, 0))
+                                        .unwrap();
+                                    state.lock().unwrap().mode = Mode::Quit;
+                                    return;
+                                }
                                 let mut s = state.lock().unwrap();
-                                if new_mode == Mode::Track {
-                                    s.timer_mode.track_name.clear();
-                                    s.timer_mode.message.clear();
-                                    s.timer_mode.selected_index = 0;
-                                    s.timer_mode.phase = TimerModePhase::SelectTrack;
-                                    s.timer_mode.available_tracks =
-                                        tracks::get_tracks().unwrap_or_default();
+                                match new_mode {
+                                    Mode::Track => {
+                                        s.timer_mode.track_name.clear();
+                                        s.timer_mode.message.clear();
+                                        s.timer_mode.selected_index = 0;
+                                        s.timer_mode.phase = TimerModePhase::SelectTrack;
+                                        s.timer_mode.available_tracks =
+                                            tracks::get_tracks().unwrap_or_default();
+                                    }
+                                    Mode::List => {
+                                        let entries = get_all_time_entries(
+                                            &time_entries.lock().unwrap(),
+                                        )
+                                        .unwrap_or_default();
+                                        s.list_mode.reset(entries);
+                                    }
+                                    Mode::Search => {
+                                        s.search_mode.phase = SearchPhase::EnterQuery;
+                                        s.search_mode.query.clear();
+                                        s.search_mode.results.clear();
+                                        s.search_mode.page = 0;
+                                        s.search_mode.selected_index = 0;
+                                    }
+                                    Mode::Add => {
+                                        s.add_mode.phase = AddPhase::SelectTrack;
+                                        s.add_mode.available_tracks =
+                                            tracks::get_tracks().unwrap_or_default();
+                                        s.add_mode.selected_index = 0;
+                                        s.add_mode.track_name.clear();
+                                        s.add_mode.duration_input.clear();
+                                        s.add_mode.message.clear();
+                                    }
+                                    _ => {}
                                 }
                                 s.mode = new_mode;
                             }
@@ -160,10 +197,32 @@ fn action_loop(
                                     let done =
                                         add_time_entry(&time_entries.lock().unwrap(), &entry);
                                     if done.is_ok() {
-                                        println!("Added time entry: {:?}", entry);
                                         let _ = delete_timer(&store, timer.id);
                                     }
                                 }
+                            }
+                            UserCommand::AddTimeEntry(entry) => {
+                                let _ = tracks::add_track(&entry.track);
+                                let _ =
+                                    add_time_entry(&time_entries.lock().unwrap(), &entry);
+                                state.lock().unwrap().mode = Mode::Display;
+                            }
+                            UserCommand::SearchEntries(query) => {
+                                let store = time_entries.lock().unwrap();
+                                let results = store.search(query.as_str()).ok();
+                                let mut s = state.lock().unwrap();
+                                if let Some(r) = results {
+                                    s.search_mode.results = r
+                                        .hits
+                                        .iter()
+                                        .map(|h| h.doc.inner.clone())
+                                        .collect();
+                                } else {
+                                    s.search_mode.results.clear();
+                                }
+                                s.search_mode.page = 0;
+                                s.search_mode.selected_index = 0;
+                                s.search_mode.phase = SearchPhase::ViewResults;
                             }
                         }
                     }
@@ -204,9 +263,20 @@ pub fn render_loop(
                     );
                     drop(s);
                 }
-                _ => {
+                Mode::List => {
+                    list_mode::render(&out, &s.list_mode);
                     drop(s);
-                    queue!(out, Print("OTHER")).unwrap();
+                }
+                Mode::Search => {
+                    search_mode::render(&out, &s.search_mode);
+                    drop(s);
+                }
+                Mode::Add => {
+                    add_mode::render(&out, &s.add_mode);
+                    drop(s);
+                }
+                Mode::Quit => {
+                    drop(s);
                 }
             }
 

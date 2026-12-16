@@ -2,5 +2,8 @@
 pub enum Mode {
     Track,
     Display,
+    List,
+    Search,
+    Add,
     Quit,
 }

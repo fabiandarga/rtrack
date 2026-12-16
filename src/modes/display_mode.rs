@@ -50,6 +50,18 @@ pub fn handle_input(
         KeyCode::Char('t') => {
             return Some(UserCommand::StopTimer(state.selected_index));
         }
+        KeyCode::Char('l') => {
+            return Some(UserCommand::ChangeMode(Mode::List));
+        }
+        KeyCode::Char('r') => {
+            return Some(UserCommand::ChangeMode(Mode::Search));
+        }
+        KeyCode::Char('a') => {
+            return Some(UserCommand::ChangeMode(Mode::Add));
+        }
+        KeyCode::Char('q') => {
+            return Some(UserCommand::ChangeMode(Mode::Quit));
+        }
         _ => {}
     }
     None
