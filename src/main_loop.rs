@@ -17,13 +17,16 @@ use std::{
 use crate::{
     modes::{
         add_mode,
+        checkin_mode::{self, CheckInPhase},
         display_mode,
         list_mode,
         search_mode::{self, SearchPhase},
         start_timer_mode::{self, TimerModePhase},
     },
+    models::TimeEntry,
     state::AppState,
     store::{
+        path_utils::get_config_dir,
         time_entries::{add_time_entry, get_all_time_entries, search_time_entries},
         timers::{create_timer, delete_timer, get_all_timer_entries, get_timer_count},
         tracks,
@@ -128,6 +131,9 @@ fn action_loop(
                             Mode::Add => {
                                 res = add_mode::handle_input(event, &mut s.add_mode);
                             }
+                            Mode::CheckIn => {
+                                res = checkin_mode::handle_input(event, &mut s.checkin_mode);
+                            }
                             Mode::Quit => {}
                         }
                     }
@@ -175,6 +181,23 @@ fn action_loop(
                                         s.add_mode.duration_input.clear();
                                         s.add_mode.message.clear();
                                     }
+                                    Mode::CheckIn => {
+                                        s.checkin_mode.phase = CheckInPhase::SelectTrack;
+                                        s.checkin_mode.available_tracks =
+                                            tracks::get_tracks().unwrap_or_default();
+                                        s.checkin_mode.selected_index = 0;
+                                        s.checkin_mode.track_name.clear();
+                                        s.checkin_mode.interval_input = "15".to_string();
+                                        s.checkin_mode.interval_minutes = 15;
+                                        s.checkin_mode.current_plan.clear();
+                                        s.checkin_mode.plan_text.clear();
+                                        s.checkin_mode.done_text.clear();
+                                        s.checkin_mode.next_text.clear();
+                                        s.checkin_mode.current_timer_doc_id = None;
+                                        s.checkin_mode.report_entries.clear();
+                                        s.checkin_mode.report_page = 0;
+                                        s.checkin_mode.export_path = None;
+                                    }
                                     _ => {}
                                 }
                                 s.mode = new_mode;
@@ -216,10 +239,183 @@ fn action_loop(
                                 s.search_mode.selected_index = 0;
                                 s.search_mode.phase = SearchPhase::ViewResults;
                             }
+                            UserCommand::StartCheckIn(track, plan, interval_minutes) => {
+                                let _ = tracks::add_track(&track);
+                                let timer_doc_id = {
+                                    let store = timer_store.lock().unwrap();
+                                    let timer = create_timer(
+                                        &store,
+                                        track.clone(),
+                                        format!("Plan: {}", plan),
+                                    );
+                                    // Get the sled doc ID by finding the timer we just created
+                                    if timer.is_ok() {
+                                        let all = get_all_timer_entries(&store).unwrap_or_default();
+                                        all.into_iter()
+                                            .find(|d| d.inner.id == timer.as_ref().unwrap().id)
+                                            .map(|d| d.id)
+                                    } else {
+                                        None
+                                    }
+                                };
+                                let mut s = state.lock().unwrap();
+                                s.checkin_mode.phase = CheckInPhase::Running;
+                                s.checkin_mode.current_plan = plan;
+                                s.checkin_mode.track_name = track;
+                                s.checkin_mode.interval_start = Instant::now();
+                                s.checkin_mode.interval_duration =
+                                    Duration::from_secs(interval_minutes as u64 * 60);
+                                s.checkin_mode.interval_minutes = interval_minutes;
+                                s.checkin_mode.current_timer_doc_id = timer_doc_id;
+                            }
+                            UserCommand::CheckInSubmit(done, next) => {
+                                let s = state.lock().unwrap();
+                                let track = s.checkin_mode.track_name.clone();
+                                let elapsed_secs = s.checkin_mode.interval_start.elapsed().as_secs() as u32;
+                                let timer_doc_id = s.checkin_mode.current_timer_doc_id;
+                                drop(s);
+
+                                // Delete current timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                // Create time entry for the completed interval
+                                let now = chrono::Local::now();
+                                let entry = TimeEntry::from_date(
+                                    track.clone(),
+                                    elapsed_secs,
+                                    format!("Done: {} | Plan: {}", done, next),
+                                    now,
+                                );
+                                {
+                                    let store = time_entries.lock().unwrap();
+                                    let _ = add_time_entry(&store, &entry);
+                                }
+
+                                // Start new timer for the next interval
+                                let timer_doc_id = {
+                                    let store = timer_store.lock().unwrap();
+                                    let timer = create_timer(
+                                        &store,
+                                        track.clone(),
+                                        format!("Plan: {}", next),
+                                    );
+                                    if timer.is_ok() {
+                                        let all = get_all_timer_entries(&store).unwrap_or_default();
+                                        all.into_iter()
+                                            .find(|d| d.inner.id == timer.as_ref().unwrap().id)
+                                            .map(|d| d.id)
+                                    } else {
+                                        None
+                                    }
+                                };
+
+                                let mut s = state.lock().unwrap();
+                                s.checkin_mode.interval_start = Instant::now();
+                                s.checkin_mode.current_plan = next;
+                                s.checkin_mode.current_timer_doc_id = timer_doc_id;
+                                s.checkin_mode.done_text.clear();
+                                s.checkin_mode.next_text.clear();
+                                s.checkin_mode.phase = CheckInPhase::Running;
+                            }
+                            UserCommand::StopCheckIn => {
+                                let s = state.lock().unwrap();
+                                let track = s.checkin_mode.track_name.clone();
+                                let plan = s.checkin_mode.current_plan.clone();
+                                let elapsed_secs = s.checkin_mode.interval_start.elapsed().as_secs() as u32;
+                                let timer_doc_id = s.checkin_mode.current_timer_doc_id;
+                                drop(s);
+
+                                // Delete current timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                // Create final time entry for partial interval
+                                let now = chrono::Local::now();
+                                let entry = TimeEntry::from_date(
+                                    track,
+                                    elapsed_secs,
+                                    format!("Plan: {} (session ended)", plan),
+                                    now,
+                                );
+                                {
+                                    let store = time_entries.lock().unwrap();
+                                    let _ = add_time_entry(&store, &entry);
+                                }
+
+                                state.lock().unwrap().mode = Mode::Display;
+                            }
+                            UserCommand::ViewCheckInReport => {
+                                let track = state.lock().unwrap().checkin_mode.track_name.clone();
+                                let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                                let entries = {
+                                    let store = time_entries.lock().unwrap();
+                                    get_all_time_entries(&store).unwrap_or_default()
+                                };
+                                let filtered: Vec<TimeEntry> = entries
+                                    .into_iter()
+                                    .filter(|e| e.date == today && e.track == track)
+                                    .collect();
+                                let mut s = state.lock().unwrap();
+                                s.checkin_mode.report_entries = filtered;
+                                s.checkin_mode.report_page = 0;
+                                s.checkin_mode.report_selected = 0;
+                                s.checkin_mode.export_path = None;
+                                s.checkin_mode.phase = CheckInPhase::Report;
+                            }
+                            UserCommand::ExportCheckInCsv => {
+                                let s = state.lock().unwrap();
+                                let track = s.checkin_mode.track_name.clone();
+                                let entries = s.checkin_mode.report_entries.clone();
+                                drop(s);
+
+                                let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                                let reports_dir = get_config_dir().join("reports");
+                                let _ = std::fs::create_dir_all(&reports_dir);
+                                let filename = format!("{}_{}.csv", today, track);
+                                let filepath = reports_dir.join(&filename);
+
+                                let mut csv_content = String::from("Track,Date,Duration_Seconds,Message\n");
+                                for entry in &entries {
+                                    csv_content.push_str(&format!(
+                                        "{},{},{},{}\n",
+                                        entry.track,
+                                        entry.date,
+                                        entry.minutes,
+                                        entry.message.replace(',', ";"),
+                                    ));
+                                }
+
+                                let export_path = match std::fs::write(&filepath, &csv_content) {
+                                    Ok(_) => Some(filepath.to_string_lossy().to_string()),
+                                    Err(_) => Some("Error: could not write CSV".to_string()),
+                                };
+
+                                state.lock().unwrap().checkin_mode.export_path = export_path;
+                            }
                         }
                     }
                 }
-                LoopEvent::Tick => {}
+                LoopEvent::Tick => {
+                    let mut s = state.lock().unwrap();
+                    if s.mode == Mode::CheckIn
+                        && s.checkin_mode.phase == CheckInPhase::Running
+                        && s.checkin_mode.interval_start.elapsed() >= s.checkin_mode.interval_duration
+                    {
+                        s.checkin_mode.plan_text = s.checkin_mode.current_plan.clone();
+                        s.checkin_mode.done_text.clear();
+                        s.checkin_mode.next_text.clear();
+                        s.checkin_mode.phase = CheckInPhase::PromptDone;
+                        print!("\x07");
+                        let _ = std::process::Command::new("notify-send")
+                            .args(["rtrack", "Check-in time! What did you do?"])
+                            .spawn();
+                    }
+                }
             };
         }
     })
@@ -265,6 +461,10 @@ pub fn render_loop(
                 }
                 Mode::Add => {
                     add_mode::render(&out, &s.add_mode);
+                    drop(s);
+                }
+                Mode::CheckIn => {
+                    checkin_mode::render(&out, &s.checkin_mode);
                     drop(s);
                 }
                 Mode::Quit => {

@@ -59,6 +59,9 @@ pub fn handle_input(
         KeyCode::Char('a') => {
             return Some(UserCommand::ChangeMode(Mode::Add));
         }
+        KeyCode::Char('c') => {
+            return Some(UserCommand::ChangeMode(Mode::CheckIn));
+        }
         KeyCode::Char('q') => {
             return Some(UserCommand::ChangeMode(Mode::Quit));
         }
@@ -117,7 +120,7 @@ pub fn render(
     queue!(
         out,
         MoveToNextLine(2),
-        Print("[l] list last entries | [r] search for entries | [a] add time entry ")
+        Print("[l] list | [r] search | [a] add | [c] check-in")
     )
     .expect("Could not render display mode");
 }

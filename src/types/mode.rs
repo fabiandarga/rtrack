@@ -5,5 +5,6 @@ pub enum Mode {
     List,
     Search,
     Add,
+    CheckIn,
     Quit,
 }

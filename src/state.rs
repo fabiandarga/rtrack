@@ -1,4 +1,5 @@
 use crate::modes::add_mode::{AddModeState, AddPhase};
+use crate::modes::checkin_mode::CheckInModeState;
 use crate::modes::display_mode::DisplayModeState;
 use crate::modes::list_mode::ListModeState;
 use crate::modes::search_mode::{SearchModeState, SearchPhase};
@@ -12,6 +13,7 @@ pub struct AppState {
     pub list_mode: ListModeState,
     pub search_mode: SearchModeState,
     pub add_mode: AddModeState,
+    pub checkin_mode: CheckInModeState,
 }
 
 impl AppState {
@@ -46,6 +48,7 @@ impl AppState {
                 duration_input: String::new(),
                 message: String::new(),
             },
+            checkin_mode: CheckInModeState::new(),
         }
     }
 }
