@@ -24,7 +24,7 @@ use crate::{
     },
     state::AppState,
     store::{
-        time_entries::{add_time_entry, get_all_time_entries},
+        time_entries::{add_time_entry, get_all_time_entries, search_time_entries},
         timers::{create_timer, delete_timer, get_all_timer_entries, get_timer_count},
         tracks,
     },
@@ -193,7 +193,7 @@ fn action_loop(
                                 let selected_timer =
                                     timers.ok().and_then(|t| t.into_iter().nth(index));
                                 if let Some(timer) = selected_timer {
-                                    let entry = timer.finish(chrono::Local::now());
+                                    let entry = timer.inner.finish(chrono::Local::now());
                                     let done =
                                         add_time_entry(&time_entries.lock().unwrap(), &entry);
                                     if done.is_ok() {
@@ -209,17 +209,9 @@ fn action_loop(
                             }
                             UserCommand::SearchEntries(query) => {
                                 let store = time_entries.lock().unwrap();
-                                let results = store.search(query.as_str()).ok();
+                                let results = search_time_entries(&store, &query);
                                 let mut s = state.lock().unwrap();
-                                if let Some(r) = results {
-                                    s.search_mode.results = r
-                                        .hits
-                                        .iter()
-                                        .map(|h| h.doc.inner.clone())
-                                        .collect();
-                                } else {
-                                    s.search_mode.results.clear();
-                                }
+                                s.search_mode.results = results.unwrap_or_default();
                                 s.search_mode.page = 0;
                                 s.search_mode.selected_index = 0;
                                 s.search_mode.phase = SearchPhase::ViewResults;

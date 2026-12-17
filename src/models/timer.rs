@@ -1,14 +1,10 @@
 use crate::TimeEntry;
 use chrono::DateTime;
 use chrono::TimeZone;
+use serde::{Serialize, Deserialize};
 
-#[derive(Serialize, Deserialize, Debug, pallet::DocumentLike, Clone)]
-#[pallet(tree_name = "timer")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Timer {
-    #[pallet(
-        index_field_type = "String",
-        index_field_options = "pallet::ext::tantivy::schema::STRING"
-    )]
     pub id: String,
     pub track: String,
     pub message: String,

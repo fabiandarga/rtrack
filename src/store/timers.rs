@@ -1,19 +1,13 @@
 use std::path::PathBuf;
 
 use crate::Timer;
-use pallet::search::Results;
-use pallet::Document;
+use crate::store::kv;
 
-pub type TimerStore = pallet::Store<Timer>;
+pub type TimerStore = kv::Store;
 
 pub fn build_timer_store(data_path: PathBuf) -> Result<TimerStore, Box<dyn std::error::Error>> {
-    let timer_db_path = data_path.join("db");
-    let timer_db = sled::open(timer_db_path)?;
-    let store = pallet::Store::builder()
-        .with_db(timer_db)
-        .with_index_dir(data_path)
-        .finish()?;
-    Ok(store)
+    let db_path = data_path.join("db");
+    kv::Store::open(&db_path, "timers")
 }
 
 pub fn create_timer(
@@ -29,24 +23,18 @@ pub fn create_timer(
 }
 
 pub fn add_timer(store: &TimerStore, entry: &Timer) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = store.create(entry)?;
+    store.create(entry)?;
     Ok(())
 }
 
 pub fn get_all_timer_entries(
     store: &TimerStore,
-) -> Result<Vec<Document<Timer>>, Box<dyn std::error::Error>> {
-    let result = store.search("*")?;
-    Ok(map_results_to_timer_entries(result))
+) -> Result<Vec<kv::Document<Timer>>, Box<dyn std::error::Error>> {
+    store.all::<Timer>()
 }
 
 pub fn get_timer_count(store: &TimerStore) -> Result<usize, Box<dyn std::error::Error>> {
-    let result = store.all()?;
-    Ok(result.len())
-}
-
-fn map_results_to_timer_entries(result: Results<Timer>) -> Vec<Document<Timer>> {
-    result.hits.iter().map(|h| h.doc.clone()).collect()
+    Ok(store.count())
 }
 
 pub fn delete_timer(store: &TimerStore, id: u64) -> Result<(), Box<dyn std::error::Error>> {
