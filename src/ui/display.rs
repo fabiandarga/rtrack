@@ -28,7 +28,7 @@ pub fn print_timer(
     index: usize,
     is_selected: bool,
 ) -> String {
-    let start = Local.timestamp(entry.start, 0);
+    let start = Local.timestamp_opt(entry.start, 0).unwrap();
     let start_str = format!(
         "{y}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}",
         y = start.year(),
