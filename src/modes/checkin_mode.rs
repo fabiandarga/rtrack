@@ -17,11 +17,14 @@ use crate::{
 #[derive(Debug, PartialEq, Clone)]
 pub enum CheckInPhase {
     SelectTrack,
+    EnterTrackName,
     SetInterval,
     EnterFirstPlan,
     Running,
     PromptDone,
     PromptNext,
+    PromptTrack,
+    EnterNewTrackName,
     Report,
 }
 
@@ -42,6 +45,8 @@ pub struct CheckInModeState {
     pub done_text: String,
     pub next_text: String,
     pub plan_text: String,
+    pub next_track_name: String,
+    pub next_track_selected: usize,
     // Report
     pub report_entries: Vec<TimeEntry>,
     pub report_page: usize,
@@ -65,6 +70,8 @@ impl CheckInModeState {
             done_text: String::new(),
             next_text: String::new(),
             plan_text: String::new(),
+            next_track_name: String::new(),
+            next_track_selected: 0,
             report_entries: vec![],
             report_page: 0,
             report_selected: 0,
@@ -76,17 +83,19 @@ impl CheckInModeState {
 pub fn handle_input(event: KeyEvent, state: &mut CheckInModeState) -> Option<UserCommand> {
     match state.phase {
         CheckInPhase::SelectTrack => handle_select_track(event, state),
+        CheckInPhase::EnterTrackName => handle_enter_track_name(event, state),
         CheckInPhase::SetInterval => handle_set_interval(event, state),
         CheckInPhase::EnterFirstPlan => handle_enter_first_plan(event, state),
         CheckInPhase::Running => handle_running(event, state),
         CheckInPhase::PromptDone => handle_prompt_done(event, state),
         CheckInPhase::PromptNext => handle_prompt_next(event, state),
+        CheckInPhase::PromptTrack => handle_prompt_track(event, state),
+        CheckInPhase::EnterNewTrackName => handle_enter_new_track_name(event, state),
         CheckInPhase::Report => handle_report(event, state),
     }
 }
 
 fn handle_select_track(event: KeyEvent, state: &mut CheckInModeState) -> Option<UserCommand> {
-    // Options: existing tracks + "Enter new name..."
     let total_options = state.available_tracks.len() + 1;
     match event.code {
         KeyCode::Up => {
@@ -108,18 +117,35 @@ fn handle_select_track(event: KeyEvent, state: &mut CheckInModeState) -> Option<
                 state.track_name = state.available_tracks[state.selected_index].clone();
                 state.phase = CheckInPhase::SetInterval;
             } else {
-                // "Enter new name..." selected - switch to typing mode
                 state.track_name.clear();
-                state.phase = CheckInPhase::SetInterval;
+                state.phase = CheckInPhase::EnterTrackName;
             }
-        }
-        KeyCode::Char(c) => {
-            // Allow typing a new track name directly
-            state.track_name.push(c);
-            state.phase = CheckInPhase::SetInterval;
         }
         KeyCode::Esc => {
             return Some(UserCommand::ChangeMode(Mode::Display));
+        }
+        _ => {}
+    }
+    None
+}
+
+fn handle_enter_track_name(event: KeyEvent, state: &mut CheckInModeState) -> Option<UserCommand> {
+    match event.code {
+        KeyCode::Char(c) => {
+            state.track_name.push(c);
+        }
+        KeyCode::Backspace => {
+            state.track_name.pop();
+        }
+        KeyCode::Enter => {
+            if !state.track_name.is_empty() {
+                state.phase = CheckInPhase::SetInterval;
+            }
+        }
+        KeyCode::Esc => {
+            state.track_name.clear();
+            state.phase = CheckInPhase::SelectTrack;
+            state.selected_index = 0;
         }
         _ => {}
     }
@@ -225,19 +251,91 @@ fn handle_prompt_next(event: KeyEvent, state: &mut CheckInModeState) -> Option<U
             state.next_text.pop();
         }
         KeyCode::Enter => {
-            let done = state.done_text.clone();
-            let next = if state.next_text.is_empty() {
-                state.current_plan.clone()
-            } else {
-                state.next_text.clone()
-            };
-            return Some(UserCommand::CheckInSubmit(done, next));
+            if state.next_text.is_empty() {
+                state.next_text = state.current_plan.clone();
+            }
+            state.next_track_name.clear();
+            state.next_track_selected = preselect_current_track(state);
+            state.phase = CheckInPhase::PromptTrack;
         }
         KeyCode::Esc => {
-            // Reuse previous plan
+            state.next_text = state.current_plan.clone();
+            state.next_track_name.clear();
+            state.next_track_selected = preselect_current_track(state);
+            state.phase = CheckInPhase::PromptTrack;
+        }
+        _ => {}
+    }
+    None
+}
+
+fn preselect_current_track(state: &CheckInModeState) -> usize {
+    state
+        .available_tracks
+        .iter()
+        .position(|t| *t == state.track_name)
+        .unwrap_or(0)
+}
+
+fn handle_prompt_track(event: KeyEvent, state: &mut CheckInModeState) -> Option<UserCommand> {
+    let total_options = state.available_tracks.len() + 1;
+    match event.code {
+        KeyCode::Up => {
+            if state.next_track_selected == 0 {
+                state.next_track_selected = total_options.saturating_sub(1);
+            } else {
+                state.next_track_selected -= 1;
+            }
+        }
+        KeyCode::Down => {
+            if state.next_track_selected >= total_options.saturating_sub(1) {
+                state.next_track_selected = 0;
+            } else {
+                state.next_track_selected += 1;
+            }
+        }
+        KeyCode::Enter => {
+            if state.next_track_selected < state.available_tracks.len() {
+                let track = state.available_tracks[state.next_track_selected].clone();
+                let done = state.done_text.clone();
+                let next = state.next_text.clone();
+                return Some(UserCommand::CheckInSubmit(done, next, track));
+            } else {
+                state.next_track_name.clear();
+                state.phase = CheckInPhase::EnterNewTrackName;
+            }
+        }
+        KeyCode::Esc => {
+            // Keep same track
             let done = state.done_text.clone();
-            let next = state.current_plan.clone();
-            return Some(UserCommand::CheckInSubmit(done, next));
+            let next = state.next_text.clone();
+            let track = state.track_name.clone();
+            return Some(UserCommand::CheckInSubmit(done, next, track));
+        }
+        _ => {}
+    }
+    None
+}
+
+fn handle_enter_new_track_name(event: KeyEvent, state: &mut CheckInModeState) -> Option<UserCommand> {
+    match event.code {
+        KeyCode::Char(c) => {
+            state.next_track_name.push(c);
+        }
+        KeyCode::Backspace => {
+            state.next_track_name.pop();
+        }
+        KeyCode::Enter => {
+            if !state.next_track_name.is_empty() {
+                let track = state.next_track_name.clone();
+                let done = state.done_text.clone();
+                let next = state.next_text.clone();
+                return Some(UserCommand::CheckInSubmit(done, next, track));
+            }
+        }
+        KeyCode::Esc => {
+            state.next_track_name.clear();
+            state.phase = CheckInPhase::PromptTrack;
         }
         _ => {}
     }
@@ -286,11 +384,14 @@ pub fn render(out: &Stdout, state: &CheckInModeState) {
 
     match state.phase {
         CheckInPhase::SelectTrack => render_select_track(&mut out, state),
+        CheckInPhase::EnterTrackName => render_enter_track_name(&mut out, state),
         CheckInPhase::SetInterval => render_set_interval(&mut out, state),
         CheckInPhase::EnterFirstPlan => render_enter_first_plan(&mut out, state),
         CheckInPhase::Running => render_running(&mut out, state),
         CheckInPhase::PromptDone => render_prompt_done(&mut out, state),
         CheckInPhase::PromptNext => render_prompt_next(&mut out, state),
+        CheckInPhase::PromptTrack => render_prompt_track(&mut out, state),
+        CheckInPhase::EnterNewTrackName => render_enter_new_track_name(&mut out, state),
         CheckInPhase::Report => render_report(&mut out, state),
     }
 }
@@ -318,6 +419,18 @@ fn render_select_track(out: &mut &Stdout, state: &CheckInModeState) {
         Print(format!("{}[Enter new name...]", new_marker)),
         MoveToNextLine(2),
         Print("[Up/Down] select | [Enter] confirm | [Esc] back"),
+    )
+    .unwrap();
+}
+
+fn render_enter_track_name(out: &mut &Stdout, state: &CheckInModeState) {
+    queue!(
+        out,
+        Print("Enter new track name:"),
+        MoveToNextLine(1),
+        Print(format!("> {}_", state.track_name)),
+        MoveToNextLine(2),
+        Print("[Enter] confirm | [Esc] back"),
     )
     .unwrap();
 }
@@ -418,6 +531,58 @@ fn render_prompt_next(out: &mut &Stdout, state: &CheckInModeState) {
         Print(format!("> {}_", state.next_text)),
         MoveToNextLine(2),
         Print("[Enter] submit | [Esc] reuse previous plan"),
+    )
+    .unwrap();
+}
+
+fn render_prompt_track(out: &mut &Stdout, state: &CheckInModeState) {
+    queue!(
+        out,
+        Print("--- Check-in Time! ---"),
+        MoveToNextLine(2),
+        Print(format!("Done: {}", state.done_text)),
+        MoveToNextLine(1),
+        Print(format!("Next: {}", state.next_text)),
+        MoveToNextLine(2),
+        Print("Select track for next interval:"),
+        MoveToNextLine(1),
+    )
+    .unwrap();
+
+    for (i, track) in state.available_tracks.iter().enumerate() {
+        let marker = if i == state.next_track_selected { "> " } else { "  " };
+        let current = if *track == state.track_name { " (current)" } else { "" };
+        queue!(out, Print(format!("{}{}{}", marker, track, current)), MoveToNextLine(1)).unwrap();
+    }
+
+    let new_marker = if state.next_track_selected == state.available_tracks.len() {
+        "> "
+    } else {
+        "  "
+    };
+    queue!(
+        out,
+        Print(format!("{}[Enter new name...]", new_marker)),
+        MoveToNextLine(2),
+        Print("[Up/Down] select | [Enter] confirm | [Esc] keep current track"),
+    )
+    .unwrap();
+}
+
+fn render_enter_new_track_name(out: &mut &Stdout, state: &CheckInModeState) {
+    queue!(
+        out,
+        Print("--- Check-in Time! ---"),
+        MoveToNextLine(2),
+        Print(format!("Done: {}", state.done_text)),
+        MoveToNextLine(1),
+        Print(format!("Next: {}", state.next_text)),
+        MoveToNextLine(2),
+        Print("Enter new track name:"),
+        MoveToNextLine(1),
+        Print(format!("> {}_", state.next_track_name)),
+        MoveToNextLine(2),
+        Print("[Enter] confirm | [Esc] back"),
     )
     .unwrap();
 }

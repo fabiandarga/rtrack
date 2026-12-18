@@ -6,5 +6,6 @@ pub enum Mode {
     Search,
     Add,
     CheckIn,
+    Pomodoro,
     Quit,
 }

@@ -8,8 +8,12 @@ pub enum UserCommand {
     AddTimeEntry(TimeEntry),
     SearchEntries(String),
     StartCheckIn(String, String, u32),
-    CheckInSubmit(String, String),
+    CheckInSubmit(String, String, String),
     StopCheckIn,
     ViewCheckInReport,
     ExportCheckInCsv,
+    StartPomodoro(String, u32, u32, u32, u32),
+    PomodoroNote(String),
+    SkipBreak,
+    StopPomodoro,
 }
