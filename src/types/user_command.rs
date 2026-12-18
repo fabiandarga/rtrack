@@ -12,4 +12,8 @@ pub enum UserCommand {
     StopCheckIn,
     ViewCheckInReport,
     ExportCheckInCsv,
+    StartPomodoro(String, u32, u32, u32, u32),
+    PomodoroNote(String),
+    SkipBreak,
+    StopPomodoro,
 }

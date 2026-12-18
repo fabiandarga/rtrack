@@ -20,6 +20,7 @@ use crate::{
         checkin_mode::{self, CheckInPhase},
         display_mode,
         list_mode,
+        pomodoro_mode::{self, PomodoroPhase},
         search_mode::{self, SearchPhase},
         start_timer_mode::{self, TimerModePhase},
     },
@@ -134,6 +135,9 @@ fn action_loop(
                             Mode::CheckIn => {
                                 res = checkin_mode::handle_input(event, &mut s.checkin_mode);
                             }
+                            Mode::Pomodoro => {
+                                res = pomodoro_mode::handle_input(event, &mut s.pomodoro_mode);
+                            }
                             Mode::Quit => {}
                         }
                     }
@@ -197,6 +201,25 @@ fn action_loop(
                                         s.checkin_mode.report_entries.clear();
                                         s.checkin_mode.report_page = 0;
                                         s.checkin_mode.export_path = None;
+                                    }
+                                    Mode::Pomodoro => {
+                                        s.pomodoro_mode.phase = PomodoroPhase::SelectTrack;
+                                        s.pomodoro_mode.available_tracks =
+                                            tracks::get_tracks().unwrap_or_default();
+                                        s.pomodoro_mode.selected_index = 0;
+                                        s.pomodoro_mode.track_name.clear();
+                                        s.pomodoro_mode.work_minutes = 25;
+                                        s.pomodoro_mode.short_break_minutes = 5;
+                                        s.pomodoro_mode.long_break_minutes = 15;
+                                        s.pomodoro_mode.pomos_before_long = 4;
+                                        s.pomodoro_mode.config_selected = 0;
+                                        s.pomodoro_mode.config_input.clear();
+                                        s.pomodoro_mode.pomodoro_count = 0;
+                                        s.pomodoro_mode.total_pomodoros = 0;
+                                        s.pomodoro_mode.note_text.clear();
+                                        s.pomodoro_mode.current_timer_doc_id = None;
+                                        s.pomodoro_mode.session_entries.clear();
+                                        s.pomodoro_mode.report_page = 0;
                                     }
                                     _ => {}
                                 }
@@ -401,6 +424,177 @@ fn action_loop(
 
                                 state.lock().unwrap().checkin_mode.export_path = export_path;
                             }
+                            UserCommand::StartPomodoro(track, work, short_break, long_break, pomos) => {
+                                let _ = tracks::add_track(&track);
+                                let timer_doc_id = {
+                                    let store = timer_store.lock().unwrap();
+                                    let timer = create_timer(
+                                        &store,
+                                        track.clone(),
+                                        "Pomodoro - Work".to_string(),
+                                    );
+                                    if timer.is_ok() {
+                                        let all = get_all_timer_entries(&store).unwrap_or_default();
+                                        all.into_iter()
+                                            .find(|d| d.inner.id == timer.as_ref().unwrap().id)
+                                            .map(|d| d.id)
+                                    } else {
+                                        None
+                                    }
+                                };
+                                let mut s = state.lock().unwrap();
+                                s.pomodoro_mode.phase = PomodoroPhase::Work;
+                                s.pomodoro_mode.track_name = track;
+                                s.pomodoro_mode.work_minutes = work;
+                                s.pomodoro_mode.short_break_minutes = short_break;
+                                s.pomodoro_mode.long_break_minutes = long_break;
+                                s.pomodoro_mode.pomos_before_long = pomos;
+                                s.pomodoro_mode.phase_start = Instant::now();
+                                s.pomodoro_mode.phase_duration =
+                                    Duration::from_secs(work as u64 * 60);
+                                s.pomodoro_mode.current_timer_doc_id = timer_doc_id;
+                                s.pomodoro_mode.pomodoro_count = 0;
+                                s.pomodoro_mode.total_pomodoros = 0;
+                                s.pomodoro_mode.session_entries.clear();
+                            }
+                            UserCommand::PomodoroNote(note) => {
+                                let s = state.lock().unwrap();
+                                let track = s.pomodoro_mode.track_name.clone();
+                                let elapsed_secs = s.pomodoro_mode.phase_start.elapsed().as_secs() as u32;
+                                let timer_doc_id = s.pomodoro_mode.current_timer_doc_id;
+                                let pomo_count = s.pomodoro_mode.pomodoro_count + 1;
+                                let total_pomos = s.pomodoro_mode.total_pomodoros + 1;
+                                let pomos_before_long = s.pomodoro_mode.pomos_before_long;
+                                let short_break_min = s.pomodoro_mode.short_break_minutes;
+                                let long_break_min = s.pomodoro_mode.long_break_minutes;
+                                drop(s);
+
+                                // Delete current work timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                // Create time entry for completed work phase
+                                let now = chrono::Local::now();
+                                let entry = TimeEntry::from_date(
+                                    track.clone(),
+                                    elapsed_secs,
+                                    format!("Pomodoro {}: {}", pomo_count, note),
+                                    now,
+                                );
+                                {
+                                    let store = time_entries.lock().unwrap();
+                                    let _ = add_time_entry(&store, &entry);
+                                }
+
+                                // Determine next phase
+                                let is_long_break = total_pomos % pomos_before_long == 0;
+                                let (break_label, break_min, next_phase) = if is_long_break {
+                                    ("Pomodoro - Long Break", long_break_min, PomodoroPhase::LongBreak)
+                                } else {
+                                    ("Pomodoro - Short Break", short_break_min, PomodoroPhase::ShortBreak)
+                                };
+
+                                // Create break timer
+                                let timer_doc_id = {
+                                    let store = timer_store.lock().unwrap();
+                                    let timer = create_timer(
+                                        &store,
+                                        track.clone(),
+                                        break_label.to_string(),
+                                    );
+                                    if timer.is_ok() {
+                                        let all = get_all_timer_entries(&store).unwrap_or_default();
+                                        all.into_iter()
+                                            .find(|d| d.inner.id == timer.as_ref().unwrap().id)
+                                            .map(|d| d.id)
+                                    } else {
+                                        None
+                                    }
+                                };
+
+                                let mut s = state.lock().unwrap();
+                                s.pomodoro_mode.pomodoro_count = pomo_count;
+                                s.pomodoro_mode.total_pomodoros = total_pomos;
+                                s.pomodoro_mode.phase = next_phase;
+                                s.pomodoro_mode.phase_start = Instant::now();
+                                s.pomodoro_mode.phase_duration =
+                                    Duration::from_secs(break_min as u64 * 60);
+                                s.pomodoro_mode.current_timer_doc_id = timer_doc_id;
+                                s.pomodoro_mode.note_text.clear();
+                                s.pomodoro_mode.session_entries.push(entry);
+                            }
+                            UserCommand::SkipBreak => {
+                                let s = state.lock().unwrap();
+                                let track = s.pomodoro_mode.track_name.clone();
+                                let timer_doc_id = s.pomodoro_mode.current_timer_doc_id;
+                                let work_min = s.pomodoro_mode.work_minutes;
+                                drop(s);
+
+                                // Delete break timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                // Create work timer
+                                let timer_doc_id = {
+                                    let store = timer_store.lock().unwrap();
+                                    let timer = create_timer(
+                                        &store,
+                                        track,
+                                        "Pomodoro - Work".to_string(),
+                                    );
+                                    if timer.is_ok() {
+                                        let all = get_all_timer_entries(&store).unwrap_or_default();
+                                        all.into_iter()
+                                            .find(|d| d.inner.id == timer.as_ref().unwrap().id)
+                                            .map(|d| d.id)
+                                    } else {
+                                        None
+                                    }
+                                };
+
+                                let mut s = state.lock().unwrap();
+                                s.pomodoro_mode.phase = PomodoroPhase::Work;
+                                s.pomodoro_mode.phase_start = Instant::now();
+                                s.pomodoro_mode.phase_duration =
+                                    Duration::from_secs(work_min as u64 * 60);
+                                s.pomodoro_mode.current_timer_doc_id = timer_doc_id;
+                            }
+                            UserCommand::StopPomodoro => {
+                                let s = state.lock().unwrap();
+                                let track = s.pomodoro_mode.track_name.clone();
+                                let timer_doc_id = s.pomodoro_mode.current_timer_doc_id;
+                                let phase = s.pomodoro_mode.phase.clone();
+                                let elapsed_secs = s.pomodoro_mode.phase_start.elapsed().as_secs() as u32;
+                                let pomo_count = s.pomodoro_mode.pomodoro_count;
+                                drop(s);
+
+                                // Delete current timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                // If stopped during work, create partial entry
+                                if phase == PomodoroPhase::Work {
+                                    let now = chrono::Local::now();
+                                    let entry = TimeEntry::from_date(
+                                        track,
+                                        elapsed_secs,
+                                        format!("Pomodoro {} (stopped)", pomo_count + 1),
+                                        now,
+                                    );
+                                    {
+                                        let store = time_entries.lock().unwrap();
+                                        let _ = add_time_entry(&store, &entry);
+                                    }
+                                }
+
+                                state.lock().unwrap().mode = Mode::Display;
+                            }
                         }
                     }
                 }
@@ -418,6 +612,40 @@ fn action_loop(
                         let _ = std::process::Command::new("zenity")
                             .args(["--info", "--title=rtrack", "--text=Check-in time!\nWhat did you do?", "--width=300"])
                             .spawn();
+                    }
+
+                    // Pomodoro tick: phase expiry
+                    if s.mode == Mode::Pomodoro
+                        && s.pomodoro_mode.phase_start.elapsed() >= s.pomodoro_mode.phase_duration
+                    {
+                        match s.pomodoro_mode.phase {
+                            PomodoroPhase::Work => {
+                                s.pomodoro_mode.note_text.clear();
+                                s.pomodoro_mode.phase = PomodoroPhase::PromptNote;
+                                print!("\x07");
+                                let _ = std::process::Command::new("zenity")
+                                    .args(["--info", "--title=rtrack", "--text=Work phase complete!\nWhat did you accomplish?", "--width=300"])
+                                    .spawn();
+                            }
+                            PomodoroPhase::ShortBreak | PomodoroPhase::LongBreak => {
+                                // Break done → wait for user confirmation
+                                let timer_doc_id = s.pomodoro_mode.current_timer_doc_id;
+
+                                // Delete break timer
+                                if let Some(doc_id) = timer_doc_id {
+                                    let store = timer_store.lock().unwrap();
+                                    let _ = delete_timer(&store, doc_id);
+                                }
+
+                                s.pomodoro_mode.current_timer_doc_id = None;
+                                s.pomodoro_mode.phase = PomodoroPhase::BreakDone;
+                                print!("\x07");
+                                let _ = std::process::Command::new("zenity")
+                                    .args(["--info", "--title=rtrack", "--text=Break over! Press Enter to start working.", "--width=300"])
+                                    .spawn();
+                            }
+                            _ => {}
+                        }
                     }
                 }
             };
@@ -469,6 +697,10 @@ pub fn render_loop(
                 }
                 Mode::CheckIn => {
                     checkin_mode::render(&out, &s.checkin_mode);
+                    drop(s);
+                }
+                Mode::Pomodoro => {
+                    pomodoro_mode::render(&out, &s.pomodoro_mode);
                     drop(s);
                 }
                 Mode::Quit => {

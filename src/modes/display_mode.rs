@@ -13,10 +13,7 @@ use crate::{
         time_entries::{get_last_n_time_entries, TimeEntryStore},
         timers::{get_all_timer_entries, TimerStore},
     },
-    types::{
-        Mode,
-        UserCommand,
-    },
+    types::{Mode, UserCommand},
     ui::display::{print_time_entry_table, print_timer_table},
 };
 
@@ -61,6 +58,9 @@ pub fn handle_input(
         }
         KeyCode::Char('c') => {
             return Some(UserCommand::ChangeMode(Mode::CheckIn));
+        }
+        KeyCode::Char('p') => {
+            return Some(UserCommand::ChangeMode(Mode::Pomodoro));
         }
         KeyCode::Char('q') => {
             return Some(UserCommand::ChangeMode(Mode::Quit));
@@ -120,7 +120,17 @@ pub fn render(
     queue!(
         out,
         MoveToNextLine(2),
-        Print("[l] list | [r] search | [a] add | [c] check-in")
+        Print("[l] list | [r] search | [a] add entry manually"),
+        MoveToNextLine(2),
+        Print("Tools"),
+        MoveToNextLine(1),
+        Print("----------"),
+        MoveToNextLine(1),
+        Print("[c] check-in session"),
+        MoveToNextLine(1),
+        Print("[p] pomodoro session"),
+        MoveToNextLine(2),
+        Print("[q] quit"),
     )
     .expect("Could not render display mode");
 }
