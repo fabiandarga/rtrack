@@ -8,7 +8,7 @@ pub enum UserCommand {
     AddTimeEntry(TimeEntry),
     SearchEntries(String),
     StartCheckIn(String, String, u32),
-    CheckInSubmit(String, String),
+    CheckInSubmit(String, String, String),
     StopCheckIn,
     ViewCheckInReport,
     ExportCheckInCsv,

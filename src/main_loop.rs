@@ -268,9 +268,9 @@ fn action_loop(
                                 s.checkin_mode.interval_minutes = interval_minutes;
                                 s.checkin_mode.current_timer_doc_id = timer_doc_id;
                             }
-                            UserCommand::CheckInSubmit(done, next) => {
+                            UserCommand::CheckInSubmit(done, next, next_track) => {
                                 let s = state.lock().unwrap();
-                                let track = s.checkin_mode.track_name.clone();
+                                let prev_track = s.checkin_mode.track_name.clone();
                                 let elapsed_secs = s.checkin_mode.interval_start.elapsed().as_secs() as u32;
                                 let timer_doc_id = s.checkin_mode.current_timer_doc_id;
                                 drop(s);
@@ -281,10 +281,10 @@ fn action_loop(
                                     let _ = delete_timer(&store, doc_id);
                                 }
 
-                                // Create time entry for the completed interval
+                                // Create time entry for the completed interval (under previous track)
                                 let now = chrono::Local::now();
                                 let entry = TimeEntry::from_date(
-                                    track.clone(),
+                                    prev_track,
                                     elapsed_secs,
                                     format!("Done: {} | Plan: {}", done, next),
                                     now,
@@ -294,12 +294,13 @@ fn action_loop(
                                     let _ = add_time_entry(&store, &entry);
                                 }
 
-                                // Start new timer for the next interval
+                                // Start new timer under the (possibly new) track
+                                let _ = tracks::add_track(&next_track);
                                 let timer_doc_id = {
                                     let store = timer_store.lock().unwrap();
                                     let timer = create_timer(
                                         &store,
-                                        track.clone(),
+                                        next_track.clone(),
                                         format!("Plan: {}", next),
                                     );
                                     if timer.is_ok() {
@@ -315,9 +316,12 @@ fn action_loop(
                                 let mut s = state.lock().unwrap();
                                 s.checkin_mode.interval_start = Instant::now();
                                 s.checkin_mode.current_plan = next;
+                                s.checkin_mode.track_name = next_track;
                                 s.checkin_mode.current_timer_doc_id = timer_doc_id;
                                 s.checkin_mode.done_text.clear();
                                 s.checkin_mode.next_text.clear();
+                                s.checkin_mode.available_tracks =
+                                    tracks::get_tracks().unwrap_or_default();
                                 s.checkin_mode.phase = CheckInPhase::Running;
                             }
                             UserCommand::StopCheckIn => {
@@ -411,8 +415,8 @@ fn action_loop(
                         s.checkin_mode.next_text.clear();
                         s.checkin_mode.phase = CheckInPhase::PromptDone;
                         print!("\x07");
-                        let _ = std::process::Command::new("notify-send")
-                            .args(["rtrack", "Check-in time! What did you do?"])
+                        let _ = std::process::Command::new("zenity")
+                            .args(["--info", "--title=rtrack", "--text=Check-in time!\nWhat did you do?", "--width=300"])
                             .spawn();
                     }
                 }
