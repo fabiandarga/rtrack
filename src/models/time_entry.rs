@@ -1,18 +1,13 @@
 use chrono::DateTime;
 use chrono::{ TimeZone, Datelike };
+use serde::{Serialize, Deserialize};
 
-#[derive(Serialize, Deserialize, Debug, pallet::DocumentLike, Clone)]
-#[pallet(tree_name = "time_entries")]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TimeEntry {
-    #[pallet(default_search_field)]
     pub track: String,
-    #[pallet(index_field_type = "u64")]
     pub minutes: u32,
-    #[pallet(default_search_field)]
     pub message: String,
-    #[pallet(default_search_field)]
     pub date: String,
-    #[pallet(default_search_field)]
     pub timestamp: i64,
 }
 
@@ -29,6 +24,13 @@ impl TimeEntry {
     pub fn from_date<T>(track: String, minutes:  u32, message: String, date: DateTime<T>,) -> TimeEntry where T: TimeZone {
         let date_str = format!("{}-{:0>2}-{:0>2}", date.year(), date.month(), date.day());
         TimeEntry::new(track, minutes, message, date_str, date.timestamp())
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        let q = query.to_lowercase();
+        self.track.to_lowercase().contains(&q)
+            || self.message.to_lowercase().contains(&q)
+            || self.date.contains(&q)
     }
 }
 

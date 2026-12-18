@@ -1,5 +1,5 @@
 mod mode;
-mod arguments;
+mod user_command;
 
 pub use mode::*;
-pub use arguments::*;
+pub use user_command::*;

@@ -1,11 +1,10 @@
 #[derive(Debug, PartialEq, Clone)]
 pub enum Mode {
-    Add,
-    ShowLast,
-    Search,
     Track,
     Display,
-    Stop,
+    List,
+    Search,
+    Add,
+    CheckIn,
     Quit,
-    None,
 }
